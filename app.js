@@ -181,7 +181,11 @@ app.post('/profile', checkCsrf, async (req, res, next) => {
     const name = String(req.body.full_name || '').trim();
     const nationalId = String(req.body.national_id || '').replace(/\D/g, '');
     const birthDate = String(req.body.birth_date || '');
-    const role = ['teacher', 'student'].includes(req.body.role) ? req.body.role : 'student';
+    const requestedRole = ['teacher', 'student'].includes(req.body.role) ? req.body.role : 'student';
+    if (requestedRole === 'teacher' && (!process.env.TEACHER_INVITE_CODE || String(req.body.teacher_code || '') !== process.env.TEACHER_INVITE_CODE)) {
+      return res.status(403).render('profile', { error: 'کد فعال‌سازی حساب معلم معتبر نیست.' });
+    }
+    const role = requestedRole;
     if (name.length < 2 || !/^\d{10}$/.test(nationalId) || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
       return res.status(400).render('profile', { error: 'اطلاعات واردشده معتبر نیست.' });
     }

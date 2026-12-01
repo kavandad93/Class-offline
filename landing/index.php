@@ -1,0 +1,2 @@
+<?php
+?><!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>کلاس کاداد [آفلاین]</title><link rel="stylesheet" href="/assets/css/app.css"></head><body><main class="shell"><section class="hero"><div class="brand"><b>کلاس کاداد</b><span>آفلاین</span></div><h1>یادگیری، حتی بعد از پایان کلاس</h1><p>معلم محتوا و تکالیف را قرار می‌دهد و دانش‌آموز هر زمان فرصت داشت آن‌ها را می‌بیند و پاسخ می‌دهد.</p><a class="button" href="/">ورود به پنل</a></section></main></body></html>

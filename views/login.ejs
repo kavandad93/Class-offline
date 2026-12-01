@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ورود | کلاس کاداد</title><link rel="stylesheet" href="/css/app.css"></head>
+<body><main class="auth-card"><div class="brand"><b>کلاس کاداد</b><span>آفلاین</span></div><h1><%= stage === 'phone' ? 'ورود به کلاس' : 'تأیید شماره موبایل' %></h1><p><%= stage === 'phone' ? 'شماره موبایلت را وارد کن تا کد ورود پیامک شود.' : 'کد شش‌رقمی پیامک‌شده را وارد کن.' %></p>
+<% if (error) { %><div class="alert"><%= error %></div><% } %>
+<% if (stage === 'phone') { %><form method="post" action="/login/send-code"><input type="hidden" name="csrf" value="<%= csrf %>"><label>شماره موبایل</label><input name="phone" inputmode="tel" placeholder="09123456789" required><button>دریافت کد ورود</button></form>
+<% } else { %><form method="post" action="/login/verify"><input type="hidden" name="csrf" value="<%= csrf %>"><label>کد تأیید</label><input name="code" inputmode="numeric" maxlength="6" required><button>تأیید و ادامه</button></form><a class="muted-link" href="/login">تغییر شماره</a><% } %></main></body></html>

@@ -1,8 +1,0 @@
-Options -Indexes
-<FilesMatch "^(\.env|\.git|composer\.(json|lock))$">
-  Require all denied
-</FilesMatch>
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteRule ^(app|config|database)/ - [F,L,NC]
-</IfModule>

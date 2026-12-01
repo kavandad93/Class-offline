@@ -7,6 +7,7 @@ const express = require('express');
 const session = require('express-session');
 const MySQLStore = require('express-mysql-session')(session);
 const mysql = require('mysql2/promise');
+const mysqlCallback = require('mysql2');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
 
@@ -27,7 +28,12 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME, waitForConnections: true,
   connectionLimit: 8, charset: 'utf8mb4'
 });
-const sessionStore = new MySQLStore({}, pool);
+const sessionPool = mysqlCallback.createPool({
+  host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME, connectionLimit: 4
+});
+const sessionStore = new MySQLStore({}, sessionPool);
 app.use(session({
   key: 'kadad.sid', secret: process.env.SESSION_SECRET || 'development-only-change-this',
   store: sessionStore, resave: false, saveUninitialized: false,
@@ -44,7 +50,7 @@ function csrf(req, res, next) {
 }
 function checkCsrf(req, res, next) {
   const sent = String(req.body.csrf || '');
-  if (!req.session.csrf || !crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(req.session.csrf))) {
+  if (!req.session.csrf || sent.length !== req.session.csrf.length || !crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(req.session.csrf))) {
     return res.status(403).send('درخواست نامعتبر است. صفحه را تازه‌سازی کنید.');
   }
   next();

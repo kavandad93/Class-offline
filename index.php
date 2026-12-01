@@ -21,15 +21,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $error = 'کد واردشده نادرست یا منقضی شده است.';
     } elseif (($_POST['action'] ?? '') === 'save_profile') {
-        $user = require_login();
+        $user = current_user();
+        if (!$user) redirect('/?page=login');
         $name = trim((string)($_POST['full_name'] ?? ''));
         $nid = preg_replace('/\D/', '', (string)($_POST['national_id'] ?? ''));
         $birth = (string)($_POST['birth_date'] ?? '');
+        $role = in_array($_POST['role'] ?? '', ['teacher','student'], true) ? $_POST['role'] : 'student';
         if (mb_strlen($name) < 2 || !preg_match('/^\d{10}$/', $nid) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $birth)) {
             $error = 'اطلاعات واردشده معتبر نیست.';
         } else {
-            $q = db()->prepare('UPDATE users SET full_name=?,national_id_enc=?,national_id_hash=?,birth_date=?,profile_completed=1 WHERE id=?');
-            try { $q->execute([$name, encrypt_value($nid), national_id_hash($nid), $birth, $user['id']]); redirect('/'); }
+            $q = db()->prepare('UPDATE users SET full_name=?,national_id_enc=?,national_id_hash=?,birth_date=?,role=?,profile_completed=1 WHERE id=?');
+            try { $q->execute([$name, encrypt_value($nid), national_id_hash($nid), $birth, $role, $user['id']]); redirect('/'); }
             catch (PDOException $ex) { $error = 'این کد ملی قبلاً در سامانه ثبت شده است.'; }
         }
     }
@@ -49,14 +51,15 @@ if ($page === 'login') {
  if($error) echo '<div class="alert">'.e($error).'</div>';
  echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrf_token()).'"><input type="hidden" name="action" value="verify_otp"><input type="hidden" name="phone" value="'.e($_SESSION['otp_phone'] ?? '').'"><label>کد شش‌رقمی</label><input name="code" inputmode="numeric" maxlength="6" required><button>تأیید و ادامه</button></form></section>';
 } elseif ($page === 'profile') {
- $u = require_login(); header_ui('تکمیل مشخصات'); echo '<section class="auth"><h1>تکمیل حساب کاربری</h1><p>این مرحله فقط در اولین ورود انجام می‌شود.</p>';
+ $u = current_user(); if (!$u) redirect('/?page=login');
+ header_ui('تکمیل مشخصات'); echo '<section class="auth"><h1>تکمیل حساب کاربری</h1><p>این مرحله فقط در اولین ورود انجام می‌شود.</p>';
  if($error) echo '<div class="alert">'.e($error).'</div>';
- echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrf_token()).'"><input type="hidden" name="action" value="save_profile"><label>نام و نام خانوادگی</label><input name="full_name" required><label>کد ملی</label><input name="national_id" inputmode="numeric" maxlength="10" required><label>تاریخ تولد (میلادی)</label><input type="date" name="birth_date" required><button>ذخیره و ورود به پنل</button></form><small>اطلاعات هویتی فقط برای اهداف ضروری سامانه نگهداری می‌شود.</small></section>';
+ echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrf_token()).'"><input type="hidden" name="action" value="save_profile"><label>نام و نام خانوادگی</label><input name="full_name" required><label>کد ملی</label><input name="national_id" inputmode="numeric" maxlength="10" required><label>تاریخ تولد</label><input type="date" name="birth_date" required><label>نوع حساب</label><select name="role" required><option value="student">دانش‌آموز</option><option value="teacher">معلم</option></select><button>ذخیره و ورود به پنل</button></form><small>اطلاعات هویتی فقط برای اهداف ضروری سامانه نگهداری می‌شود.</small></section>';
 } else {
  $u = require_login(); header_ui('پنل اصلی');
  echo '<header class="top"><div class="brand"><b>کلاس کاداد</b><span>آفلاین</span></div><div>'.e($u['full_name']).' · <a href="/?page=logout">خروج</a></div></header>';
  echo '<h1>پنل اصلی</h1><p class="muted">برای شروع، کلاس موردنظر را انتخاب کن.</p><section class="classbar"><label for="class">کلاس فعال</label><select id="class"><option>هنوز کلاسی عضو نیستی</option></select><button class="secondary" type="button" onclick="alert(\'بخش مدیریت کلاس در مرحله بعد فعال می‌شود.\')">＋ ایجاد / عضویت در کلاس</button></section>';
- $tiles=[['classes','کلاس‌های من','▦'],['assignments','تکالیف','▤'],['students','دانش‌آموزان','♙'],['previous','تکالیف قبلی','◷'],['solved','تکالیف حل‌شده','✓'],['messages','گفت‌وگو','✉'],['lesson','کلاس امروز','▶']];
+ $tiles = (($u['role'] ?? 'student') === 'teacher') ? [['assignments','لیست تکالیف','▤'],['students','دانش‌آموزان','♙'],['previous','تکالیف قبلی','◷'],['solved','تکالیف حل‌شده','✓'],['messages','حرف زدن با دانش‌آموز','✉'],['lesson','برگزاری کلاس امروز','▶']] : [['assignments','تکالیف','▤'],['messages','حرف زدن با معلم','✉'],['submit','فرستادن تکالیف','⇧'],['lesson','باز کردن کلاس امروز','▶']];
  echo '<section class="grid">';
  foreach($tiles as [$key,$label,$icon]) echo '<a class="tile" href="#" onclick="alert(\'این بخش در مرحله بعد پیاده‌سازی می‌شود.\');return false;"><span class="tile-icon">'.$icon.'</span><strong>'.$label.'</strong></a>';
  echo '</section><footer>کلاس کاداد [آفلاین] · نسخه آغازین</footer>';

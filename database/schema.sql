@@ -5,6 +5,7 @@ CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   phone VARCHAR(16) NOT NULL UNIQUE,
   full_name VARCHAR(120) NULL,
+  role ENUM('teacher','student') NOT NULL DEFAULT 'student',
   national_id_enc TEXT NULL,
   national_id_hash CHAR(64) NULL UNIQUE,
   birth_date DATE NULL,

@@ -54,7 +54,7 @@ function verify_otp(string $phone, string $code): bool {
 }
 function current_user(): ?array {
     if (empty($_SESSION['user_id'])) return null;
-    $q = db()->prepare('SELECT id,phone,full_name,profile_completed FROM users WHERE id=?');
+    $q = db()->prepare('SELECT id,phone,full_name,role,profile_completed FROM users WHERE id=?');
     $q->execute([$_SESSION['user_id']]);
     return $q->fetch() ?: null;
 }

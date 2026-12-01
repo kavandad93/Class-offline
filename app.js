@@ -244,6 +244,13 @@ app.post('/classes/:id/assignments', requireUser, checkCsrf, async(req,res,next)
     res.redirect('/classes/'+cls.id+'/assignments');
   }catch(e){next(e);}
 });
+app.get('/classes/:id/previous', requireUser, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls) return res.sendStatus(403);
+    const [assignments]=await pool.execute('SELECT a.*,u.full_name AS teacher_name FROM assignments a JOIN users u ON u.id=a.teacher_id WHERE a.class_id=? AND (a.due_at < NOW() OR a.created_at < DATE_SUB(NOW(), INTERVAL 14 DAY)) ORDER BY a.created_at DESC',[cls.id]);
+    workspace(res,{title:'تکالیف قبلی',user:req.user,cls,kind:'previous',assignments,error:null});
+  }catch(e){next(e);}
+});
 app.get('/classes/:id/students', requireUser, async(req,res,next)=>{
   try{
     const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);

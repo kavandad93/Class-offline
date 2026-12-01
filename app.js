@@ -88,7 +88,7 @@ async function sendSms(phone, code) {
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-API-KEY': process.env.SMSIR_API_KEY },
     body: JSON.stringify({
       lineNumber: Number(process.env.SMSIR_LINE_NUMBER),
-      messageText: 'کد ورود شما به کلاس کاداد: ' + code + '\\nاین کد تا ۳ دقیقه معتبر است.',
+      messageText: 'کد ورود شما به کلاس کاداد: ' + code + '\nاین کد تا ۳ دقیقه معتبر است.',
       mobiles: [phone],
       sendDateTime: null
     })
@@ -261,8 +261,8 @@ app.get('/classes/:id/students', requireUser, async(req,res,next)=>{
 app.post('/classes/:id/students', requireUser, checkCsrf, async(req,res,next)=>{
   try{
     const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
-    const nid=String(req.body.national_id||'').replace(/\\D/g,'');
-    if(!/^\\d{10}$/.test(nid)) return res.status(400).send('کد ملی باید ۱۰ رقم باشد.');
+    const nid=String(req.body.national_id||'').replace(/\D/g,'');
+    if(!/^\d{10}$/.test(nid)) return res.status(400).send('کد ملی باید ۱۰ رقم باشد.');
     const [rows]=await pool.execute('SELECT id,role,profile_completed FROM users WHERE national_id_hash=?',[idHash(nid)]);
     if(!rows[0] || rows[0].role!=='student' || !rows[0].profile_completed) return res.status(404).send('دانش‌آموزی با این کد ملی پیدا نشد.');
     await pool.execute('INSERT IGNORE INTO class_members(class_id,student_id) VALUES(?,?)',[cls.id,rows[0].id]);

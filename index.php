@@ -33,7 +33,7 @@ function form_token(): string { return '<input type="hidden" name="csrf" value="
 function flash(string $message): void { $_SESSION['flash']=$message; }
 function take_flash(): string { $m=(string)($_SESSION['flash'] ?? ''); unset($_SESSION['flash']); return $m; }
 function page_start(string $title): void {
-    echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کلاس کاداد</title><link rel="stylesheet" href="/css/app.css"></head><body>';
+    echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کلاس کاداد</title><link rel="stylesheet" href="/public/css/app.css"></head><body>';
 }
 function brand(): string { return '<div class="brand"><b>کلاس کاداد</b><span>آفلاین</span></div>'; }
 function page_end(): void { echo '<footer>کلاس کاداد [آفلاین]</footer></body></html>'; }

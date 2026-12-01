@@ -82,17 +82,21 @@ function idHash(value) {
   return crypto.createHmac('sha256', process.env.DATA_ENCRYPTION_KEY).update(value).digest('hex');
 }
 async function sendSms(phone, code) {
-  if (!process.env.SMSIR_API_KEY || !process.env.SMSIR_TEMPLATE_ID) throw new Error('SMS.ir settings are missing');
-  const response = await fetch(process.env.SMSIR_VERIFY_URL || 'https://api.sms.ir/v1/send/verify', {
+  if (!process.env.SMSIR_API_KEY || !process.env.SMSIR_LINE_NUMBER) throw new Error('SMS.ir API key or sending line is missing');
+  const response = await fetch('https://api.sms.ir/v1/send/bulk', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'x-api-key': process.env.SMSIR_API_KEY },
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-API-KEY': process.env.SMSIR_API_KEY },
     body: JSON.stringify({
-      mobile: phone,
-      templateId: Number(process.env.SMSIR_TEMPLATE_ID),
-      parameters: [{ name: process.env.SMSIR_OTP_PARAMETER || 'Code', value: code }]
+      lineNumber: Number(process.env.SMSIR_LINE_NUMBER),
+      messageText: 'کد ورود شما به کلاس کاداد: ' + code + '\\nاین کد تا ۳ دقیقه معتبر است.',
+      mobiles: [phone],
+      sendDateTime: null
     })
   });
-  if (!response.ok) throw new Error('SMS.ir rejected the request (' + response.status + ')');
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || ![1, 200].includes(Number(result.status))) {
+    throw new Error('SMS.ir send failed: ' + (result.message || response.status));
+  }
 }
 async function currentUser(req) {
   if (!req.session.userId) return null;
@@ -209,7 +213,118 @@ app.post('/classes/join', requireUser, checkCsrf, async (req, res, next) => {
     res.redirect('/');
   } catch (e) { next(e); }
 });
-app.post('/logout', checkCsrf, (req, res) => req.session.destroy(() => res.redirect('/login')));
+
+function safeUrl(value) {
+  try { const u = new URL(String(value)); return ['http:', 'https:'].includes(u.protocol) ? u.toString() : null; }
+  catch { return null; }
+}
+async function classAccess(classId, user) {
+  const [rows] = await pool.execute(
+    'SELECT c.* FROM classes c LEFT JOIN class_members m ON m.class_id=c.id AND m.student_id=? WHERE c.id=? AND (c.teacher_id=? OR m.student_id=?) LIMIT 1',
+    [user.id, classId, user.id, user.id]
+  );
+  return rows[0] || null;
+}
+function workspace(res, data) { return res.render('workspace', data); }
+
+app.get('/classes/:id/assignments', requireUser, async (req,res,next)=>{
+  try {
+    const cls=await classAccess(req.params.id,req.user); if(!cls) return res.sendStatus(403);
+    const [assignments]=await pool.execute('SELECT a.*,u.full_name AS teacher_name FROM assignments a JOIN users u ON u.id=a.teacher_id WHERE a.class_id=? ORDER BY a.created_at DESC',[cls.id]);
+    workspace(res,{title:'تکالیف',user:req.user,cls,kind:'assignments',assignments,error:null});
+  } catch(e){next(e);}
+});
+app.post('/classes/:id/assignments', requireUser, checkCsrf, async(req,res,next)=>{
+  try {
+    const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
+    const title=String(req.body.title||'').trim().slice(0,180), instructions=String(req.body.instructions||'').trim().slice(0,10000);
+    const due=req.body.due_at ? new Date(req.body.due_at) : null;
+    if(!title) return res.status(400).send('عنوان تکلیف الزامی است.');
+    await pool.execute('INSERT INTO assignments(class_id,teacher_id,title,instructions,due_at) VALUES(?,?,?,?,?)',[cls.id,req.user.id,title,instructions||null,due && !Number.isNaN(due.getTime()) ? due : null]);
+    res.redirect('/classes/'+cls.id+'/assignments');
+  }catch(e){next(e);}
+});
+app.get('/classes/:id/students', requireUser, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
+    const [students]=await pool.execute('SELECT u.id,u.full_name,u.phone,m.joined_at FROM class_members m JOIN users u ON u.id=m.student_id WHERE m.class_id=? ORDER BY u.full_name',[cls.id]);
+    workspace(res,{title:'دانش‌آموزان',user:req.user,cls,kind:'students',students,error:null});
+  }catch(e){next(e);}
+});
+app.post('/classes/:id/students', requireUser, checkCsrf, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
+    const nid=String(req.body.national_id||'').replace(/\\D/g,'');
+    if(!/^\\d{10}$/.test(nid)) return res.status(400).send('کد ملی باید ۱۰ رقم باشد.');
+    const [rows]=await pool.execute('SELECT id,role,profile_completed FROM users WHERE national_id_hash=?',[idHash(nid)]);
+    if(!rows[0] || rows[0].role!=='student' || !rows[0].profile_completed) return res.status(404).send('دانش‌آموزی با این کد ملی پیدا نشد.');
+    await pool.execute('INSERT IGNORE INTO class_members(class_id,student_id) VALUES(?,?)',[cls.id,rows[0].id]);
+    res.redirect('/classes/'+cls.id+'/students');
+  }catch(e){next(e);}
+});
+app.get('/classes/:id/lesson', requireUser, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls) return res.sendStatus(403);
+    const [resources]=await pool.execute('SELECT * FROM lesson_resources WHERE class_id=? ORDER BY created_at DESC',[cls.id]);
+    workspace(res,{title:'کلاس امروز',user:req.user,cls,kind:'lesson',resources,error:null});
+  }catch(e){next(e);}
+});
+app.post('/classes/:id/lesson', requireUser, checkCsrf, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
+    const title=String(req.body.title||'').trim().slice(0,180), url=safeUrl(req.body.resource_url);
+    const type=['video','pdf','image','audio','other'].includes(req.body.resource_type)?req.body.resource_type:'other';
+    if(!title || !url) return res.status(400).send('عنوان و لینک معتبر http/https لازم است.');
+    await pool.execute('INSERT INTO lesson_resources(class_id,teacher_id,title,resource_type,resource_url) VALUES(?,?,?,?,?)',[cls.id,req.user.id,title,type,url]);
+    res.redirect('/classes/'+cls.id+'/lesson');
+  }catch(e){next(e);}
+});
+app.get('/classes/:id/submissions', requireUser, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls || cls.teacher_id!==req.user.id) return res.sendStatus(403);
+    const [submissions]=await pool.execute('SELECT s.*,a.title AS assignment_title,u.full_name AS student_name FROM submissions s JOIN assignments a ON a.id=s.assignment_id JOIN users u ON u.id=s.student_id WHERE a.class_id=? ORDER BY s.submitted_at DESC',[cls.id]);
+    workspace(res,{title:'تکالیف ارسال‌شده',user:req.user,cls,kind:'submissions',submissions,error:null});
+  }catch(e){next(e);}
+});
+app.post('/assignments/:id/submit', requireUser, checkCsrf, async(req,res,next)=>{
+  try{
+    if(req.user.role!=='student') return res.sendStatus(403);
+    const [rows]=await pool.execute('SELECT a.id,a.class_id FROM assignments a JOIN class_members m ON m.class_id=a.class_id AND m.student_id=? WHERE a.id=?',[req.user.id,req.params.id]);
+    if(!rows[0]) return res.sendStatus(404);
+    const answer=String(req.body.answer_text||'').trim().slice(0,10000), url=req.body.attachment_url ? safeUrl(req.body.attachment_url) : null;
+    if(!answer && !url) return res.status(400).send('پاسخ متنی یا لینک فایل وارد کنید.');
+    await pool.execute('INSERT INTO submissions(assignment_id,student_id,answer_text,attachment_url) VALUES(?,?,?,?)',[rows[0].id,req.user.id,answer||null,url]);
+    res.redirect('/classes/'+rows[0].class_id+'/assignments');
+  }catch(e){next(e);}
+});
+app.get('/classes/:id/messages', requireUser, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls) return res.sendStatus(403);
+    let peers;
+    if(req.user.role==='teacher'){
+      const [p]=await pool.execute('SELECT u.id,u.full_name FROM class_members m JOIN users u ON u.id=m.student_id WHERE m.class_id=? ORDER BY u.full_name',[cls.id]); peers=p;
+    }else peers=[{id:cls.teacher_id,full_name:'معلم کلاس'}];
+    const recipientId=Number(req.query.to||peers[0]?.id||0);
+    if(!peers.some(p=>p.id===recipientId)) return res.sendStatus(403);
+    const [messages]=await pool.execute('SELECT m.*,u.full_name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.class_id=? AND ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) ORDER BY m.created_at ASC LIMIT 200',[cls.id,req.user.id,recipientId,recipientId,req.user.id]);
+    workspace(res,{title:'گفت‌وگو',user:req.user,cls,kind:'messages',peers,recipientId,messages,error:null});
+  }catch(e){next(e);}
+});
+app.post('/classes/:id/messages', requireUser, checkCsrf, async(req,res,next)=>{
+  try{
+    const cls=await classAccess(req.params.id,req.user); if(!cls) return res.sendStatus(403);
+    const recipientId=Number(req.body.recipient_id);
+    let valid=false;
+    if(req.user.id===cls.teacher_id){
+      const [p]=await pool.execute('SELECT student_id FROM class_members WHERE class_id=? AND student_id=?',[cls.id,recipientId]); valid=!!p[0];
+    }else valid=recipientId===cls.teacher_id;
+    const body=String(req.body.body||'').trim().slice(0,4000);
+    if(!valid || !body) return res.status(400).send('گیرنده یا متن پیام معتبر نیست.');
+    await pool.execute('INSERT INTO messages(class_id,sender_id,recipient_id,body) VALUES(?,?,?,?)',[cls.id,req.user.id,recipientId,body]);
+    res.redirect('/classes/'+cls.id+'/messages?to='+recipientId);
+  }catch(e){next(e);}
+});
+\napp.post('/logout', checkCsrf, (req, res) => req.session.destroy(() => res.redirect('/login')));
 
 app.use((req, res) => res.status(404).send('صفحه پیدا نشد.'));
 app.use((err, req, res, next) => {
